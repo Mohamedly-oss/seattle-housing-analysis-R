@@ -1,0 +1,433 @@
+---
+title: "Analyse Statistique et Spatiale du Marché Immobilier de Seattle"
+author: "Mohamed Ly"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+    theme: flatly
+    highlight: tango
+    fig_caption: true
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width  = 10,
+  fig.height = 6
+)
+```
+
+---
+
+## Introduction
+
+Ce rapport présente une analyse statistique et spatiale du marché immobilier de **Seattle**.
+L'objectif est d'explorer les relations entre les caractéristiques des maisons,
+tester des hypothèses statistiques et construire des modèles prédictifs.
+
+> **Dataset :** 21,613 maisons | 21 variables | Période : 2014-2015
+
+---
+
+## Chargement des packages et données
+
+```{r load}
+library(tidyverse)
+library(plotly)
+library(stats)
+library(lubridate)
+library(broom)
+library(zoo)
+library(htmlwidgets)
+library(knitr)
+library(scales)
+
+# Chargement du dataset
+house_data <- read_csv("C:/Users/MOHAMED/Documents/DATA_ANALYSIS/FORMATION_NIVEAU_AVANCER/R_coursera_Data/house_data.csv")
+
+# Aperçu des données
+glimpse(house_data)
+```
+
+> **Interprétation :** Le dataset contient **21,613 maisons** avec des variables
+> incluant le prix, la surface, la localisation GPS, la vue et l'état des maisons.
+
+---
+
+## Challenge 1 : Exploration des Patterns et Corrélations
+
+### Scatter plot — Surface habitable vs Prix
+
+```{r plot1, fig.cap = "Relation entre surface habitable et prix"}
+plot1 <- ggplot(house_data, aes(x = sqft_living, y = price)) +
+  geom_point(alpha = 0.5, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(
+    title    = "Surface habitable vs Prix",
+    subtitle = "Chaque point représente une maison à Seattle",
+    x        = "Surface habitable (sqft)",
+    y        = "Prix ($)"
+  ) +
+  theme_minimal()
+
+print(plot1)
+```
+
+> **Interprétation :**
+> - Relation **positive et linéaire** entre surface et prix ✅
+> - Les maisons plus grandes tendent à coûter plus cher
+> - Quelques **outliers** visibles pour les grandes surfaces
+> - La ligne rouge montre la tendance générale
+
+### Corrélation sqft_living ~ price
+
+```{r correlation}
+correlation <- cor(house_data$sqft_living, house_data$price, use = "complete.obs")
+cat("Corrélation sqft_living ~ price :", round(correlation, 4), "\n")
+```
+
+> **Interprétation :** r = **`r round(cor(house_data$sqft_living, house_data$price), 4)`**
+> → **Forte corrélation positive** ✅
+> La surface habitable explique **70%** de la variation du prix.
+> C'est le prédicteur le plus important dans ce dataset.
+
+### Table de contingence — Waterfront × View
+
+```{r contingency}
+contingency_table <- table(house_data$waterfront, house_data$view)
+kable(contingency_table,
+      caption = "Table de contingence : Waterfront vs View",
+      col.names = c("Vue 0", "Vue 1", "Vue 2", "Vue 3", "Vue 4"))
+```
+
+> **Interprétation :**
+> - **135 maisons** avec vue sur l'eau ont la **meilleure vue (4)** ✅
+> - **Aucune maison** avec vue sur l'eau n'a une vue de qualité 0 → logique !
+> - Les maisons **sans eau** dominent toutes les catégories de vue
+> - Il existe une **association forte** entre waterfront et la qualité de la vue
+
+### Corrélation condition ~ grade
+
+```{r corr_grade}
+correlation_grade <- cor(house_data$condition, house_data$grade, use = "complete.obs")
+cat("Corrélation condition ~ grade :", round(correlation_grade, 4), "\n")
+```
+
+> **Interprétation :** r = **`r round(cor(house_data$condition, house_data$grade), 4)`**
+> → **Faible corrélation négative** ⚠️
+> L'état de la maison et sa note de construction sont **peu liés**.
+> Une maison en bon état n'est pas forcément bien construite —
+> ce sont deux **dimensions indépendantes** de la qualité.
+
+---
+
+## Challenge 2 : Visualisations Interactives et Spatiales
+
+### Carte interactive — Prix par localisation
+
+```{r plot2}
+plot2 <- plot_ly(
+  data   = house_data,
+  x      = ~long,
+  y      = ~lat,
+  color  = ~price,
+  colors = "YlOrRd",
+  type   = "scatter",
+  mode   = "markers",
+  marker = list(size = 5),
+  text   = ~paste(
+    "Zipcode :", zipcode,
+    "<br>Prix :", dollar(price),
+    "<br>Surface :", sqft_living, "sqft"
+  ),
+  hoverinfo = "text"
+) %>%
+  layout(
+    title    = "Seattle Housing Prices by Location",
+    xaxis    = list(title = "Longitude"),
+    yaxis    = list(title = "Latitude"),
+    colorbar = list(title = "Prix ($)")
+  )
+
+plot2
+```
+
+> **Interprétation :**
+> - Les maisons **les plus chères** (rouge) se concentrent au **centre de Seattle**
+> - Les zones **périphériques** ont des prix plus modérés (jaune)
+> - On observe une **structure géographique claire** des prix
+> - Certains **quartiers premium** sont bien visibles sur la carte
+> - L'outil interactif permet d'explorer les détails par maison
+
+---
+
+## Challenge 3 : Tests d'Hypothèses et Modélisation
+
+### Test de normalité — Shapiro-Wilk
+
+```{r shapiro}
+set.seed(42)
+sample_price  <- sample(house_data$price, 5000)
+shapiro_result <- shapiro.test(sample_price)
+print(shapiro_result)
+```
+
+> **Interprétation :**
+> - W = **0.699**, p-value = **1.56e-69** << 0.05
+> - ❌ Les prix **ne suivent pas** une distribution normale
+> - Distribution très **asymétrique à droite**
+> - Quelques maisons très chères tirent la distribution vers la droite
+> - **Implication :** Utiliser des tests non-paramétriques ou transformer les données (log)
+
+### T-test — Waterfront vs Non-Waterfront
+
+```{r ttest}
+waterfront_yes <- house_data %>% filter(waterfront == 1) %>% pull(price)
+waterfront_no  <- house_data %>% filter(waterfront == 0) %>% pull(price)
+
+ttest_result <- t.test(waterfront_yes, waterfront_no)
+print(ttest_result)
+
+# Résumé visuel
+waterfront_summary <- house_data %>%
+  group_by(waterfront) %>%
+  summarise(
+    Prix_moyen = round(mean(price), 0),
+    Prix_median = round(median(price), 0),
+    N = n()
+  ) %>%
+  mutate(waterfront = ifelse(waterfront == 1, "Avec vue eau", "Sans vue eau"))
+
+kable(waterfront_summary, caption = "Comparaison des prix waterfront vs non-waterfront")
+```
+
+> **Interprétation :**
+> - t = **12.876**, p-value = **1.38e-26** << 0.05
+> - ✅ Différence **très significative** !
+> - **Avec vue eau** : prix moyen = **1,661,876$**
+> - **Sans vue eau** : prix moyen = **531,563$**
+> - Les maisons avec vue sur l'eau coûtent **3x plus cher** !
+> - Intervalle de confiance : différence entre **956,963$** et **1,303,661$**
+
+### Modèle de régression linéaire
+
+```{r linear_model}
+model <- lm(price ~ sqft_living, data = house_data)
+model_summary <- summary(model)
+tidy_model    <- tidy(model)
+
+kable(tidy_model, caption = "Coefficients du modèle linéaire",
+      digits = 4)
+
+cat("\nR-squared :", round(model_summary$r.squared, 4), "\n")
+cat("Intercept :", round(coef(model)[1], 2), "\n")
+cat("Pente     :", round(coef(model)[2], 2), "\n")
+```
+
+> **Interprétation :**
+> - **R² = `r round(summary(model)$r.squared, 4)`** → La surface explique **49%** du prix
+> - **Intercept = -43,580$** → Prix de base théorique
+> - **Pente = 280.62$** → Chaque sqft supplémentaire → **+280$** de prix ✅
+> - **p-value < 2e-16** → Modèle très significatif ✅
+> - Le modèle est bon mais **51%** de la variation reste inexpliquée
+>   → D'autres variables (waterfront, grade, localisation) sont nécessaires
+
+### Scatter plot avec régression
+
+```{r plot3, fig.cap = "Régression linéaire : Surface vs Prix"}
+plot3 <- ggplot(house_data, aes(x = sqft_living, y = price)) +
+  geom_point(alpha = 0.3, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE, color = "red") +
+  labs(
+    title    = "Prix vs Surface habitable avec régression linéaire",
+    subtitle = paste("R² =", round(summary(model)$r.squared, 4),
+                     "| Pente = 280.62$/sqft"),
+    x        = "Surface habitable (sqft)",
+    y        = "Prix ($)"
+  ) +
+  theme_minimal()
+
+print(plot3)
+```
+
+> **Interprétation :**
+> - La zone grise représente l'**intervalle de confiance** à 95%
+> - La dispersion autour de la ligne montre la **variabilité résiduelle**
+> - Les points éloignés de la ligne sont des **maisons atypiques**
+
+### Prédictions pour nouveaux profils
+
+```{r predictions}
+new_houses <- tibble(sqft_living = c(1000, 2000, 3000, 4000, 5000))
+predictions <- predict(model, newdata = new_houses, interval = "prediction")
+results     <- cbind(new_houses, round(as.data.frame(predictions), 0))
+
+kable(results,
+      caption  = "Prédictions de prix par surface",
+      col.names = c("Surface (sqft)", "Prix prédit ($)", "Borne inf ($)", "Borne sup ($)"))
+```
+
+> **Interprétation :**
+> - Les intervalles sont **très larges** → modèle peu précis individuellement
+> - Pour **2,000 sqft** → prix prédit de **517,666$** [5,188$ - 1,030,145$]
+> - La largeur des intervalles confirme que la surface seule ne suffit pas
+>   pour prédire précisément le prix d'une maison
+
+---
+
+## Challenge 4 : Modélisation Avancée et Tendances Temporelles
+
+### Prix binaire — Distribution
+
+```{r binary}
+house_data <- house_data %>%
+  mutate(
+    price_binary = ifelse(price > median(price), 1, 0),
+    price_factor = factor(price_binary,
+                          levels = c(0, 1),
+                          labels = c("Moins cher", "Plus cher"))
+  )
+
+binary_dist <- table(house_data$price_binary)
+kable(as.data.frame(binary_dist),
+      col.names = c("Catégorie", "Nombre"),
+      caption   = "Distribution du prix binaire")
+```
+
+> **Interprétation :**
+> - Distribution **presque parfaitement équilibrée** ✅
+> - **50.3%** moins cher, **49.7%** plus cher
+> - La médiane divise bien le dataset en deux groupes égaux
+
+### Régression logistique
+
+```{r logistic}
+logistic_model <- glm(
+  price_binary ~ sqft_living + waterfront + grade + condition,
+  family = "binomial",
+  data   = house_data
+)
+
+tidy_output <- tidy(logistic_model)
+kable(tidy_output,
+      caption = "Coefficients de la régression logistique",
+      digits  = 4)
+
+# Odds Ratios
+odds_ratios <- data.frame(
+  Variable   = names(exp(coef(logistic_model))),
+  Odds_Ratio = round(exp(coef(logistic_model)), 4)
+)
+kable(odds_ratios, caption = "Odds Ratios du modèle logistique")
+```
+
+> **Interprétation :**
+>
+> **Toutes les variables sont très significatives** (p << 0.05) ✅
+>
+> **Odds Ratios :**
+> - **Waterfront = 15.26** → Vue sur l'eau → **15x** plus probable d'être cher ! 🚨
+> - **Grade = 2.78** → +1 note de construction → **2.78x** plus probable d'être cher
+> - **Condition = 1.64** → +1 point d'état → **1.64x** plus probable d'être cher
+> - **sqft_living = 1.001** → Effet par sqft faible mais **cumulatif** sur grande surface
+
+### Évolution des prix dans le temps
+
+```{r plot4, fig.cap = "Evolution des prix moyens 2014-2015"}
+house_data <- house_data %>%
+  mutate(date_clean = as.Date(date, format = "%Y%m%dT%H%M%S"))
+
+price_by_date <- house_data %>%
+  group_by(date_clean) %>%
+  summarise(avg_price = mean(price, na.rm = TRUE))
+
+plot4 <- ggplot(price_by_date, aes(x = date_clean, y = avg_price)) +
+  geom_line(color = "steelblue", lwd = 1) +
+  geom_smooth(method = "loess", color = "red", se = FALSE) +
+  labs(
+    title    = "Evolution du prix moyen des maisons dans le temps",
+    subtitle = "Seattle Housing Market 2014-2015",
+    x        = "Date",
+    y        = "Prix moyen ($)"
+  ) +
+  theme_minimal()
+
+print(plot4)
+```
+
+> **Interprétation :**
+> - Les prix montrent une **tendance légèrement croissante** sur 2014-2015
+> - On observe une **forte variabilité** journalière des prix moyens
+> - La ligne rouge (LOESS) capture la **tendance générale** lissée
+> - Certains jours montrent des **pics** inhabituels → peu de ventes ce jour-là
+
+### Moyennes mobiles — Tendances lissées
+
+```{r plot5, fig.cap = "Tendances des prix avec moyennes mobiles"}
+price_ts <- price_by_date %>%
+  arrange(date_clean) %>%
+  mutate(
+    rollmean_7  = rollmean(avg_price, k = 7,  fill = NA, align = "right"),
+    rollmean_30 = rollmean(avg_price, k = 30, fill = NA, align = "right")
+  )
+
+plot5 <- ggplot(price_ts, aes(x = date_clean)) +
+  geom_line(aes(y = avg_price),   color = "grey70", lwd = 0.8) +
+  geom_line(aes(y = rollmean_7),  color = "blue",   lwd = 1.0) +
+  geom_line(aes(y = rollmean_30), color = "red",    lwd = 1.2) +
+  labs(
+    title   = "Tendances des prix avec moyennes mobiles",
+    caption = "Gris = Brut | Bleu = 7 jours | Rouge = 30 jours",
+    x       = "Date",
+    y       = "Prix moyen ($)"
+  ) +
+  theme_minimal()
+
+print(plot5)
+```
+
+> **Interprétation :**
+> - **Ligne grise** (brute) → très volatile, difficile à interpréter
+> - **Ligne bleue** (7 jours) → lisse le bruit à court terme
+> - **Ligne rouge** (30 jours) → montre la **tendance de fond** mensuelle
+> - La moyenne mobile 30 jours confirme une **légère hausse** des prix
+>   sur la période 2014-2015 à Seattle
+
+---
+
+## Conclusion Générale
+
+### Résumé des findings
+
+| Challenge | Finding clé | Impact |
+|---|---|---|
+| **1 — Corrélations** | r(sqft~prix) = 0.70 | Surface = meilleur prédicteur |
+| **1 — Contingence** | Waterfront → Vue 4 | Association forte |
+| **2 — Carte** | Centre Seattle = plus cher | Structure géographique claire |
+| **3 — Shapiro** | Prix non normaux | Tests non-paramétriques recommandés |
+| **3 — T-test** | Waterfront = 3x plus cher | Différence très significative |
+| **3 — Régression** | R² = 0.49 | Modèle améliorable |
+| **4 — Logistique** | Waterfront OR = 15.26 | Variable la plus impactante |
+| **4 — Time Series** | Tendance croissante | Marché en hausse 2014-2015 |
+
+### Recommandations
+
+> 1. **Ajouter des variables** au modèle linéaire (waterfront, grade, zipcode)
+>    pour améliorer le R² au-delà de 49%
+>
+> 2. **Transformer le prix** en log(price) pour corriger la non-normalité
+>    et améliorer les modèles statistiques
+>
+> 3. **Segmenter l'analyse** par zipcode pour des prédictions plus précises
+>    car les prix varient fortement selon le quartier
+>
+> 4. **Analyser séparément** les maisons waterfront car elles constituent
+>    un segment de marché distinct avec des prix 3x supérieurs
+>
+> 5. **Collecter des données** sur une plus longue période pour mieux
+>    capturer les cycles immobiliers de Seattle
